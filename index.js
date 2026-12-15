@@ -3,7 +3,7 @@ const express = require('express');
 const { google } = require('googleapis');
 const admin = require('firebase-admin');
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: '5mb' }));
 
 // CORS
 app.use((req, res, next) => {
@@ -41,6 +41,7 @@ const FILE_IDS = {
   members:       '1S5KjqLpiEtcCwchT_vXWgCGlLGtZDJIz',
   orders:        '1jWNDd-yTXPMtWAl95LIvwmLBDybUZ97v',
   livestockData: '1aqSQe-Z9VE-YFHY7w7BEQSjywjdkutT_',
+  shop:          '1MFV9veftzB5I-JKOra3gbGRR-Uv9MuqP',
 };
 
 let _weighingQueue = Promise.resolve();
@@ -412,13 +413,23 @@ function ordersQueue(fn) {
 app.post('/api/orders', (req, res) => {
   ordersQueue(async () => {
     const data = JSON.parse(await readFile(FILE_IDS.orders));
+    const reqItems = req.body.items || [];
+    const shopData = JSON.parse(await readFile(FILE_IDS.shop));
+    for (const it of reqItems) {
+      if (!it.productId) continue;
+      const p = shopData.products.find(p => String(p.id) === String(it.productId));
+      if (!p || p.status !== '판매중') return res.status(400).json({ ok: false, error: '판매가 끝난 상품입니다' });
+      if (Number(it.qty) < 1 || Number(it.qty) > Number(p.qty)) return res.status(400).json({ ok: false, error: '수량을 확인해 주세요' });
+    }
     const order = {
       id: genId(),
       userId: req.body.userId || 'guest',
       date: req.body.date || '',
-      items: req.body.items || [],
+      items: reqItems,
       total: req.body.total || 0,
       depositor: req.body.depositor || '',
+      phone: req.body.phone || '',
+      address: req.body.address || '',
       status: '대기',
       createdAt: new Date().toISOString().slice(0, 16).replace('T', ' ')
     };
@@ -451,11 +462,143 @@ app.post('/api/orders/:id/cancel', (req, res) => {
   }).catch(e => res.status(500).json({ ok: false, error: e.toString() }));
 });
 
+// 주문 상태 변경: 대기 → 입금확인 → 배송완료 (입금확인 시 재고 차감)
+app.post('/api/orders/:id/status', (req, res) => {
+  ordersQueue(async () => {
+    const { status } = req.body;
+    if (!['대기', '입금확인', '배송완료', '취소'].includes(status)) {
+      return res.status(400).json({ ok: false, error: '잘못된 상태' });
+    }
+    const data = JSON.parse(await readFile(FILE_IDS.orders));
+    const o = data.orders.find(o => String(o.id) === String(req.params.id));
+    if (!o) return res.status(404).json({ ok: false, error: '주문을 찾을 수 없음' });
+    const wasPaid = o.status === '입금확인' || o.status === '배송완료';
+    const nowPaid = status === '입금확인' || status === '배송완료';
+    o.status = status;
+    await writeFile(FILE_IDS.orders, data);
+    if (!wasPaid && nowPaid) {
+      await shopQueue(async () => {
+        const shop = JSON.parse(await readFile(FILE_IDS.shop));
+        (o.items || []).forEach(it => {
+          const p = shop.products.find(p => String(p.id) === String(it.productId));
+          if (!p) return;
+          p.qty = Math.max(0, Number(p.qty) - Number(it.qty));
+          if (p.qty === 0) p.status = '판매완료';
+        });
+        await writeShop(shop);
+      });
+    }
+    res.json({ ok: true });
+  }).catch(e => res.status(500).json({ ok: false, error: e.toString() }));
+});
+
 app.delete('/api/orders/:id', (req, res) => {
   ordersQueue(async () => {
     const data = JSON.parse(await readFile(FILE_IDS.orders));
     data.orders = data.orders.filter(o => String(o.id) !== String(req.params.id));
     await writeFile(FILE_IDS.orders, data);
+    res.json({ ok: true });
+  }).catch(e => res.status(500).json({ ok: false, error: e.toString() }));
+});
+
+// ─── 목장용품: 카테고리 + 상품 ───────────────────────
+// 구조: { categories: ["중고자재", ...], products: [{id, category, name, spec, qty, price, status, photo}] }
+let _shopQueue = Promise.resolve();
+function shopQueue(fn) {
+  const result = _shopQueue.then(() => fn());
+  _shopQueue = result.catch(() => {});
+  return result;
+}
+
+// 목록은 1분 동안 서버가 기억 (드라이브 읽기 줄이기). 쓰기가 생기면 바로 비움.
+let _shopCache = null;
+let _shopCacheAt = 0;
+const SHOP_CACHE_MS = 60 * 1000;
+
+async function writeShop(data) {
+  await writeFile(FILE_IDS.shop, data);
+  _shopCache = null;
+}
+
+app.get('/api/shop', async (req, res) => {
+  try {
+    if (!_shopCache || Date.now() - _shopCacheAt > SHOP_CACHE_MS) {
+      _shopCache = await readFile(FILE_IDS.shop);
+      _shopCacheAt = Date.now();
+    }
+    res.type('application/json').send(_shopCache);
+  } catch (e) { res.status(500).send(e.toString()); }
+});
+
+app.post('/api/shop/category/add', (req, res) => {
+  shopQueue(async () => {
+    const name = (req.body.name || '').trim();
+    if (!name) return res.status(400).json({ ok: false, error: '이름 필요' });
+    const data = JSON.parse(await readFile(FILE_IDS.shop));
+    if (data.categories.includes(name)) return res.status(409).json({ ok: false, error: '이미 있는 카테고리' });
+    data.categories.push(name);
+    await writeShop(data);
+    res.json({ ok: true });
+  }).catch(e => res.status(500).json({ ok: false, error: e.toString() }));
+});
+
+app.post('/api/shop/category/rename', (req, res) => {
+  shopQueue(async () => {
+    const oldName = req.body.oldName;
+    const newName = (req.body.newName || '').trim();
+    if (!oldName || !newName) return res.status(400).json({ ok: false, error: '이름 필요' });
+    const data = JSON.parse(await readFile(FILE_IDS.shop));
+    const i = data.categories.indexOf(oldName);
+    if (i === -1) return res.status(404).json({ ok: false, error: '카테고리 없음' });
+    if (newName !== oldName && data.categories.includes(newName)) return res.status(409).json({ ok: false, error: '이미 있는 카테고리' });
+    data.categories[i] = newName;
+    data.products.forEach(p => { if (p.category === oldName) p.category = newName; });
+    await writeShop(data);
+    res.json({ ok: true });
+  }).catch(e => res.status(500).json({ ok: false, error: e.toString() }));
+});
+
+app.post('/api/shop/category/delete', (req, res) => {
+  shopQueue(async () => {
+    const name = req.body.name;
+    const data = JSON.parse(await readFile(FILE_IDS.shop));
+    if (data.products.some(p => p.category === name)) {
+      return res.status(400).json({ ok: false, error: '상품이 있는 카테고리는 삭제할 수 없습니다' });
+    }
+    data.categories = data.categories.filter(c => c !== name);
+    await writeShop(data);
+    res.json({ ok: true });
+  }).catch(e => res.status(500).json({ ok: false, error: e.toString() }));
+});
+
+// 상품 등록/수정: id 있으면 수정, 없으면 새로 등록
+app.post('/api/shop/product/save', (req, res) => {
+  shopQueue(async () => {
+    const b = req.body;
+    if (!b.name || !b.category) return res.status(400).json({ ok: false, error: '품명, 카테고리 필요' });
+    const data = JSON.parse(await readFile(FILE_IDS.shop));
+    const item = {
+      id: b.id || genId(),
+      category: b.category,
+      name: b.name,
+      spec: b.spec || '',
+      qty: Number(b.qty) || 0,
+      price: Number(b.price) || 0,
+      status: b.status === '판매완료' ? '판매완료' : '판매중',
+      photo: b.photo || ''
+    };
+    const i = data.products.findIndex(p => String(p.id) === String(item.id));
+    if (i === -1) data.products.push(item); else data.products[i] = item;
+    await writeShop(data);
+    res.json({ ok: true, id: item.id });
+  }).catch(e => res.status(500).json({ ok: false, error: e.toString() }));
+});
+
+app.delete('/api/shop/product/:id', (req, res) => {
+  shopQueue(async () => {
+    const data = JSON.parse(await readFile(FILE_IDS.shop));
+    data.products = data.products.filter(p => String(p.id) !== String(req.params.id));
+    await writeShop(data);
     res.json({ ok: true });
   }).catch(e => res.status(500).json({ ok: false, error: e.toString() }));
 });
