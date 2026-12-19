@@ -9,7 +9,7 @@ app.use(express.json());
 app.use((req, res, next) => {
   res.header('Access-Control-Allow-Origin', '*');
   res.header('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-  res.header('Access-Control-Allow-Headers', 'Content-Type');
+  res.header('Access-Control-Allow-Headers', 'Content-Type, x-admin-key');
   if (req.method === 'OPTIONS') return res.sendStatus(200);
   next();
 });
@@ -92,11 +92,20 @@ async function writeFile(fileId, jsonData) {
 async function sendFCM(title, body, topic) {
   topic = topic || 'transactions';
   try {
-    await admin.messaging().send({ topic, notification: { title, body }, android: { priority: 'high' } });
+    const android = { priority: 'high' };
+    if (topic === 'admin') android.notification = { channelId: 'admin_alerts', sound: 'default' };
+    await admin.messaging().send({ topic, notification: { title, body }, android });
     console.log('FCM 발송 완료 [' + topic + ']: ' + title);
   } catch (e) {
     console.error('FCM 오류:', e.message);
   }
+}
+
+// PC 관리자만 쓰는 열쇠 (전체 주문 보기, 상태 변경, 삭제)
+const ADMIN_KEY = '74GaDZ_RswH-Wddwlwl4kVgNh9KEdoGc';
+function requireAdmin(req, res, next) {
+  if (req.headers['x-admin-key'] !== ADMIN_KEY) return res.status(403).json({ ok: false, error: '권한 없음' });
+  next();
 }
 
 function genId() {
@@ -295,6 +304,7 @@ app.post('/requests/add', (req, res) => {
     const json = JSON.parse(await readFile(FILE_IDS.requests));
     json.requests.push(req.body);
     await writeFile(FILE_IDS.requests, json);
+    await sendFCM('📦 새 수거신청', (req.body.address || '') + ' 수거신청이 들어왔습니다.', 'admin');
     res.json({ ok: true });
   }).catch(e => res.status(500).send(e.toString()));
 });
@@ -351,6 +361,7 @@ app.post('/sell_requests/add', (req, res) => {
     const json = JSON.parse(await readFile(FILE_IDS.sell_requests));
     json.requests.push(req.body);
     await writeFile(FILE_IDS.sell_requests, json);
+    await sendFCM('⚙️ 새 고철판매 신청', (req.body.address || '') + ' 고철판매 신청이 들어왔습니다.', 'admin');
     res.json({ ok: true });
   }).catch(e => res.status(500).send(e.toString()));
 });
@@ -410,6 +421,11 @@ function ordersQueue(fn) {
   return result;
 }
 
+// 취소된 주문은 서버에 남기지 않음
+function dropCancelled(data) {
+  data.orders = data.orders.filter(o => o.status !== '취소');
+}
+
 app.post('/api/orders', (req, res) => {
   ordersQueue(async () => {
     const data = JSON.parse(await readFile(FILE_IDS.orders));
@@ -435,17 +451,21 @@ app.post('/api/orders', (req, res) => {
       status: '대기',
       createdAt: new Date().toISOString().slice(0, 16).replace('T', ' ')
     };
+    dropCancelled(data);
     data.orders.push(order);
     await writeFile(FILE_IDS.orders, data);
-    await sendFCM('🏪 목장용품 주문', order.depositor + '님 주문이 접수되었습니다.', 'transactions');
+    await sendFCM('🏪 새 목장용품 주문', order.depositor + '님 주문이 들어왔습니다.', 'admin');
     res.json({ ok: true, order });
   }).catch(e => res.status(500).json({ ok: false, error: e.toString() }));
 });
 
 app.get('/api/orders', async (req, res) => {
   try {
-    const data = JSON.parse(await readFile(FILE_IDS.orders));
     const userId = req.query.userId;
+    if (!userId && req.headers['x-admin-key'] !== ADMIN_KEY) {
+      return res.status(403).json({ ok: false, error: '권한 없음' });
+    }
+    const data = JSON.parse(await readFile(FILE_IDS.orders));
     const orders = data.orders
       .filter(o => !userId || o.userId === userId)
       .sort((a, b) => (b.id > a.id ? 1 : -1));
@@ -459,13 +479,14 @@ app.post('/api/orders/:id/cancel', (req, res) => {
     const o = data.orders.find(o => String(o.id) === String(req.params.id));
     if (!o) return res.status(404).json({ ok: false, error: '주문을 찾을 수 없음' });
     o.status = '취소';
+    dropCancelled(data);
     await writeFile(FILE_IDS.orders, data);
     res.json({ ok: true });
   }).catch(e => res.status(500).json({ ok: false, error: e.toString() }));
 });
 
 // 주문 상태 변경: 대기 | 확인 | 배송 | 완료 | 취소
-app.post('/api/orders/:id/status', (req, res) => {
+app.post('/api/orders/:id/status', requireAdmin, (req, res) => {
   ordersQueue(async () => {
     const { status } = req.body;
     if (!['대기', '확인', '배송', '완료', '취소'].includes(status)) {
@@ -475,6 +496,7 @@ app.post('/api/orders/:id/status', (req, res) => {
     const o = data.orders.find(o => String(o.id) === String(req.params.id));
     if (!o) return res.status(404).json({ ok: false, error: '주문을 찾을 수 없음' });
     o.status = status;
+    dropCancelled(data);
     await writeFile(FILE_IDS.orders, data);
     res.json({ ok: true });
   }).catch(e => res.status(500).json({ ok: false, error: e.toString() }));
@@ -531,7 +553,7 @@ app.get('/api/shop/img/:name', async (req, res) => {
   } catch (e) { res.status(500).send(e.toString()); }
 });
 
-app.delete('/api/orders/:id', (req, res) => {
+app.delete('/api/orders/:id', requireAdmin, (req, res) => {
   ordersQueue(async () => {
     const data = JSON.parse(await readFile(FILE_IDS.orders));
     data.orders = data.orders.filter(o => String(o.id) !== String(req.params.id));
