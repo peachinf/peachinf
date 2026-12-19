@@ -611,6 +611,7 @@ app.post('/inquiries/add', async (req, res) => {
     data.inquiries.push({
       id: req.body.id || Date.now().toString(),
       category: req.body.category, content: req.body.content,
+      phone: req.body.phone || '',
       answer: null, status: 'PENDING',
       createdAt: new Date().toISOString().slice(0, 16).replace('T', ' ')
     });
@@ -627,7 +628,7 @@ app.post('/inquiries/reply', async (req, res) => {
     if (!inq) return res.status(404).json({ ok: false });
     inq.answer = answer; inq.status = 'ANSWERED';
     await writeFile(INQUIRY_FILE_ID, data);
-    await sendFCM('💬 문의 답변 도착', '문의하신 내용에 답변이 등록되었습니다.', 'transactions');
+    await sendFCM('💬 문의 답변 도착', '문의하신 내용에 답변이 등록되었습니다.', phoneTopic(inq.phone) || 'none');
     res.json({ ok: true });
   } catch (e) { res.status(500).send(e.toString()); }
 });
