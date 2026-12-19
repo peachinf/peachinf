@@ -91,6 +91,7 @@ async function writeFile(fileId, jsonData) {
 
 async function sendFCM(title, body, topic) {
   topic = topic || 'transactions';
+  if (topic === 'none') return;
   try {
     const android = { priority: 'high' };
     if (topic === 'admin') android.notification = { channelId: 'admin_alerts', sound: 'default' };
@@ -106,6 +107,12 @@ const ADMIN_KEY = '74GaDZ_RswH-Wddwlwl4kVgNh9KEdoGc';
 function requireAdmin(req, res, next) {
   if (req.headers['x-admin-key'] !== ADMIN_KEY) return res.status(403).json({ ok: false, error: '권한 없음' });
   next();
+}
+
+// 개인 알림 통로: 신청한 사람의 전화번호(숫자만)로 만든 통로 이름 (고객 앱이 가입 때 같은 이름으로 구독함)
+function phoneTopic(phone) {
+  const d = String(phone || '').replace(/\D/g, '');
+  return d ? 'u_' + d : null;
 }
 
 function genId() {
@@ -276,7 +283,7 @@ app.post('/requests/complete', (req, res) => {
     const histData = JSON.parse(await readFile(FILE_IDS.history));
     histData.history.push(completed);
     await writeFile(FILE_IDS.history, histData);
-    await sendFCM('📦 수거신청 상태변경', '수거신청이 [완료] 처리되었습니다.', 'transactions');
+    await sendFCM('📦 수거신청 상태변경', '수거신청이 [완료] 처리되었습니다.', phoneTopic(completed.phone) || 'none');
     res.json({ ok: true });
   }).catch(e => res.status(500).send(e.toString()));
 });
@@ -294,7 +301,7 @@ app.post('/sell_requests/complete', (req, res) => {
     const histData = JSON.parse(await readFile(FILE_IDS.history));
     histData.history.push(completed);
     await writeFile(FILE_IDS.history, histData);
-    await sendFCM('⚙️ 고철판매 상태변경', '고철판매신청이 [완료] 처리되었습니다.', 'transactions');
+    await sendFCM('⚙️ 고철판매 상태변경', '고철판매신청이 [완료] 처리되었습니다.', phoneTopic(completed.phone) || 'none');
     res.json({ ok: true });
   }).catch(e => res.status(500).send(e.toString()));
 });
@@ -316,7 +323,7 @@ app.post('/requests', (req, res) => {
     const r = json.requests.find(r => r.id == id);
     if (r) r.status = status;
     await writeFile(FILE_IDS.requests, json);
-    await sendFCM('📦 수거신청 상태변경', '수거신청 상태가 [' + status + '](으)로 변경되었습니다.', 'transactions');
+    await sendFCM('📦 수거신청 상태변경', '수거신청 상태가 [' + status + '](으)로 변경되었습니다.', (r && phoneTopic(r.phone)) || 'none');
     res.json({ ok: true });
   }).catch(e => res.status(500).send(e.toString()));
 });
@@ -351,7 +358,7 @@ app.post('/sell_requests', (req, res) => {
     const r = json.requests.find(r => r.id == id);
     if (r) r.status = status;
     await writeFile(FILE_IDS.sell_requests, json);
-    await sendFCM('⚙️ 고철판매 상태변경', '고철판매신청 상태가 [' + status + '](으)로 변경되었습니다.', 'transactions');
+    await sendFCM('⚙️ 고철판매 상태변경', '고철판매신청 상태가 [' + status + '](으)로 변경되었습니다.', (r && phoneTopic(r.phone)) || 'none');
     res.json({ ok: true });
   }).catch(e => res.status(500).send(e.toString()));
 });
@@ -498,6 +505,8 @@ app.post('/api/orders/:id/status', requireAdmin, (req, res) => {
     o.status = status;
     dropCancelled(data);
     await writeFile(FILE_IDS.orders, data);
+    const label = { '확인': '입금확인', '배송': '배송중', '완료': '배송완료' }[status];
+    if (label) await sendFCM('🏪 목장용품 주문 상태변경', '주문 상태가 [' + label + '](으)로 변경되었습니다.', phoneTopic(o.userId || o.phone) || 'none');
     res.json({ ok: true });
   }).catch(e => res.status(500).json({ ok: false, error: e.toString() }));
 });
