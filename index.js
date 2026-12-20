@@ -108,6 +108,12 @@ function requireAdmin(req, res, next) {
   if (req.headers['x-admin-key'] !== ADMIN_KEY) return res.status(403).json({ ok: false, error: '권한 없음' });
   next();
 }
+// 관리자이거나, 그 신청/주문의 주인(전화번호 일치)만 건드릴 수 있음
+function mayTouch(req, recPhone) {
+  if (req.headers['x-admin-key'] === ADMIN_KEY) return true;
+  const me = String(req.query.phone || req.query.userId || (req.body && (req.body.phone || req.body.userId)) || '').replace(/\D/g, '');
+  return !!me && me === String(recPhone || '').replace(/\D/g, '');
+}
 
 // 개인 알림 통로: 신청한 사람의 전화번호(숫자만)로 만든 통로 이름 (고객 앱이 가입 때 같은 이름으로 구독함)
 function phoneTopic(phone) {
@@ -289,6 +295,7 @@ app.post('/requests/complete', (req, res) => {
     const reqData = JSON.parse(await readFile(FILE_IDS.requests));
     const idx = reqData.requests.findIndex(r => String(r.id) === String(id));
     if (idx === -1) return res.status(404).json({ ok: false });
+    if (!mayTouch(req, reqData.requests[idx].phone)) return res.status(403).json({ ok: false, error: '권한 없음' });
     const completed = reqData.requests.splice(idx, 1)[0];
     completed.status = "완료"; completed.kind = "수거";
     completed.completed_date = new Date().toISOString().slice(0, 16).replace('T', ' ');
@@ -307,6 +314,7 @@ app.post('/sell_requests/complete', (req, res) => {
     const reqData = JSON.parse(await readFile(FILE_IDS.sell_requests));
     const idx = reqData.requests.findIndex(r => String(r.id) === String(id));
     if (idx === -1) return res.status(404).json({ ok: false });
+    if (!mayTouch(req, reqData.requests[idx].phone)) return res.status(403).json({ ok: false, error: '권한 없음' });
     const completed = reqData.requests.splice(idx, 1)[0];
     completed.status = "완료"; completed.kind = "판매";
     completed.completed_date = new Date().toISOString().slice(0, 16).replace('T', ' ');
@@ -334,6 +342,7 @@ app.post('/requests', (req, res) => {
     const json = JSON.parse(await readFile(FILE_IDS.requests));
     const { id, status } = req.body;
     const r = json.requests.find(r => r.id == id);
+    if (r && !mayTouch(req, r.phone)) return res.status(403).json({ ok: false, error: '권한 없음' });
     if (r) r.status = status;
     await writeFile(FILE_IDS.requests, json);
     await sendFCM('📦 수거신청 상태변경', '수거신청 상태가 [' + status + '](으)로 변경되었습니다.', (r && phoneTopic(r.phone)) || 'none');
@@ -344,6 +353,8 @@ app.post('/requests', (req, res) => {
 app.delete('/requests/:id', (req, res) => {
   requestsQueue(async () => {
     const json = JSON.parse(await readFile(FILE_IDS.requests));
+    const target = json.requests.find(r => String(r.id) === String(req.params.id));
+    if (target && !mayTouch(req, target.phone)) return res.status(403).json({ ok: false, error: '권한 없음' });
     json.requests = json.requests.filter(r => String(r.id) !== String(req.params.id));
     await writeFile(FILE_IDS.requests, json);
     res.json({ ok: true });
@@ -353,6 +364,8 @@ app.delete('/requests/:id', (req, res) => {
 app.delete('/sell_requests/:id', (req, res) => {
   sellQueue(async () => {
     const json = JSON.parse(await readFile(FILE_IDS.sell_requests));
+    const target = json.requests.find(r => String(r.id) === String(req.params.id));
+    if (target && !mayTouch(req, target.phone)) return res.status(403).json({ ok: false, error: '권한 없음' });
     json.requests = json.requests.filter(r => String(r.id) !== String(req.params.id));
     await writeFile(FILE_IDS.sell_requests, json);
     res.json({ ok: true });
@@ -369,6 +382,7 @@ app.post('/sell_requests', (req, res) => {
     const json = JSON.parse(await readFile(FILE_IDS.sell_requests));
     const { id, status } = req.body;
     const r = json.requests.find(r => r.id == id);
+    if (r && !mayTouch(req, r.phone)) return res.status(403).json({ ok: false, error: '권한 없음' });
     if (r) r.status = status;
     await writeFile(FILE_IDS.sell_requests, json);
     await sendFCM('⚙️ 고철판매 상태변경', '고철판매신청 상태가 [' + status + '](으)로 변경되었습니다.', (r && phoneTopic(r.phone)) || 'none');
@@ -498,6 +512,7 @@ app.post('/api/orders/:id/cancel', (req, res) => {
     const data = JSON.parse(await readFile(FILE_IDS.orders));
     const o = data.orders.find(o => String(o.id) === String(req.params.id));
     if (!o) return res.status(404).json({ ok: false, error: '주문을 찾을 수 없음' });
+    if (!mayTouch(req, o.userId || o.phone)) return res.status(403).json({ ok: false, error: '권한 없음' });
     o.status = '취소';
     dropCancelled(data);
     await writeFile(FILE_IDS.orders, data);
@@ -584,7 +599,7 @@ app.delete('/api/orders/:id', requireAdmin, (req, res) => {
   }).catch(e => res.status(500).json({ ok: false, error: e.toString() }));
 });
 
-app.post('/pricing', async (req, res) => {
+app.post('/pricing', requireAdmin, async (req, res) => {
   try { await writeFile(FILE_IDS.pricing, req.body); res.json({ ok: true }); }
   catch (e) { res.status(500).json({ ok: false, error: e.toString() }); }
 });
@@ -598,7 +613,7 @@ app.get('/notice', async (req, res) => {
   catch (e) { res.status(500).send(e.toString()); }
 });
 
-app.post('/notice', async (req, res) => {
+app.post('/notice', requireAdmin, async (req, res) => {
   try {
     await writeFile(FILE_IDS.notice, req.body);
     await sendFCM(req.body.title || '📢 공지사항', req.body.content || '새 공지가 등록되었습니다.', 'notices');
@@ -642,7 +657,7 @@ app.post('/inquiries/add', async (req, res) => {
   } catch (e) { res.status(500).send(e.toString()); }
 });
 
-app.post('/inquiries/reply', async (req, res) => {
+app.post('/inquiries/reply', requireAdmin, async (req, res) => {
   try {
     const { id, answer } = req.body;
     const data = JSON.parse(await readFile(INQUIRY_FILE_ID));
@@ -655,7 +670,7 @@ app.post('/inquiries/reply', async (req, res) => {
   } catch (e) { res.status(500).send(e.toString()); }
 });
 
-app.delete('/inquiries/:id', async (req, res) => {
+app.delete('/inquiries/:id', requireAdmin, async (req, res) => {
   try {
     const data = JSON.parse(await readFile(INQUIRY_FILE_ID));
     data.inquiries = data.inquiries.filter(i => String(i.id) !== String(req.params.id));
@@ -691,7 +706,7 @@ app.post('/members', async (req, res) => {
 });
 
 // ─── 회원정보 수정 (전화번호 변경 포함) ───────────────
-app.post('/members/update', async (req, res) => {
+app.post('/members/update', requireAdmin, async (req, res) => {
   try {
     const { oldPhone, name, phone, address } = req.body;
     if (!oldPhone || !name || !phone || !address) {
