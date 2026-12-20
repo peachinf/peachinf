@@ -265,8 +265,21 @@ function sellQueue(fn) {
   return result;
 }
 
+// ?phone= 이 오면 그 번호의 항목만, 번호 없이 전체를 받으려면 관리자 열쇠가 있어야 함
+async function sendFilteredByPhone(req, res, fileId, key) {
+  const raw = await readFile(fileId);
+  const me = String(req.query.phone || '').replace(/\D/g, '');
+  if (!me) {
+    if (req.headers['x-admin-key'] !== ADMIN_KEY) return res.status(403).json({ ok: false, error: '권한 없음' });
+    return res.send(raw);
+  }
+  const data = JSON.parse(raw);
+  data[key] = (data[key] || []).filter(x => String(x.phone || '').replace(/\D/g, '') === me);
+  res.json(data);
+}
+
 app.get('/requests', async (req, res) => {
-  try { res.send(await readFile(FILE_IDS.requests)); }
+  try { await sendFilteredByPhone(req, res, FILE_IDS.requests, 'requests'); }
   catch (e) { res.status(500).send(e.toString()); }
 });
 
@@ -347,7 +360,7 @@ app.delete('/sell_requests/:id', (req, res) => {
 });
 
 app.get('/sell_requests', async (req, res) => {
-  try { res.send(await readFile(FILE_IDS.sell_requests)); }
+  try { await sendFilteredByPhone(req, res, FILE_IDS.sell_requests, 'requests'); }
   catch (e) { res.status(500).send(e.toString()); }
 });
 
@@ -594,14 +607,23 @@ app.post('/notice', async (req, res) => {
 });
 
 app.get('/history', async (req, res) => {
-  try { res.send(await readFile(FILE_IDS.history)); }
-  catch (e) { res.status(500).send(e.toString()); }
+  try {
+    const raw = await readFile(FILE_IDS.history);
+    const me = String(req.query.phone || '').replace(/\D/g, '');
+    if (!me) {
+      if (req.headers['x-admin-key'] !== ADMIN_KEY) return res.status(403).json({ ok: false, error: '권한 없음' });
+      return res.send(raw);
+    }
+    const data = JSON.parse(raw);
+    data.history = (data.history || []).filter(h => String(h.phone || '').replace(/\D/g, '') === me);
+    res.json(data);
+  } catch (e) { res.status(500).send(e.toString()); }
 });
 
 const INQUIRY_FILE_ID = '1sdWRm31RdtvA8mrCu7jg_QdDDom15-lV';
 
 app.get('/inquiries', async (req, res) => {
-  try { res.send(await readFile(INQUIRY_FILE_ID)); }
+  try { await sendFilteredByPhone(req, res, INQUIRY_FILE_ID, 'inquiries'); }
   catch (e) { res.status(500).send(e.toString()); }
 });
 
@@ -642,7 +664,7 @@ app.delete('/inquiries/:id', async (req, res) => {
   } catch (e) { res.status(500).send(e.toString()); }
 });
 
-app.get('/members', async (req, res) => {
+app.get('/members', requireAdmin, async (req, res) => {
   try { res.send(await readFile(FILE_IDS.members)); }
   catch (e) { res.status(500).send(e.toString()); }
 });
