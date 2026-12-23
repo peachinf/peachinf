@@ -483,7 +483,8 @@ app.post('/api/orders', (req, res) => {
       delivery: req.body.delivery || '직접',
       memo: req.body.memo || '',
       status: '대기',
-      createdAt: new Date().toISOString().slice(0, 16).replace('T', ' ')
+      kst: true,
+      createdAt: new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' ')
     };
     dropCancelled(data);
     data.orders.push(order);
@@ -698,7 +699,7 @@ app.post('/members', async (req, res) => {
     data.members.push({
       id: genId(),
       name, phone, address,
-      createdAt: new Date().toISOString().slice(0, 16).replace('T', ' ')
+      createdAt: new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' ')
     });
     await writeFile(FILE_IDS.members, data);
     res.json({ ok: true });
