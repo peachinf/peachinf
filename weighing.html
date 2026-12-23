@@ -137,9 +137,9 @@ body{font-family:'Malgun Gothic',-apple-system,sans-serif;background:var(--gray)
 <option value="매입" selected>매입</option>
 <option value="매출">매출</option>
 </select>
-<input type="date" id="sFrom" style="flex:1;min-width:0;font-size:13px;padding:9px 2px;letter-spacing:-1px;">
+<input type="date" id="sFrom" onchange="_rangeSet=true;renderList()" style="flex:1;min-width:0;font-size:13px;padding:9px 2px;letter-spacing:-1px;">
 <span style="flex-shrink:0;padding:0 2px;">~</span>
-<input type="date" id="sTo" style="flex:1;min-width:0;font-size:13px;padding:9px 2px;letter-spacing:-1px;">
+<input type="date" id="sTo" onchange="_rangeSet=true;renderList()" style="flex:1;min-width:0;font-size:13px;padding:9px 2px;letter-spacing:-1px;">
 </div>
 <div class="row" style="align-items:center;">
 <input type="text" id="sKw" placeholder="차량·거래처 검색" style="flex:1;min-width:0;" oninput="renderList()">
@@ -154,6 +154,7 @@ body{font-family:'Malgun Gothic',-apple-system,sans-serif;background:var(--gray)
 var SERVER='https://peachinf-16192067572.europe-west1.run.app';
 var records=[];
 var _editId=null;
+var _rangeSet=false;
 var _bizType='';
 var BIZ_COLOR={'의':{bg:'#E6F1FB',color:'#0C447C',border:'#185FA5'},'개':{bg:'#EAF3DE',color:'#27500A',border:'#3B6D11'},'법':{bg:'#FAEEDA',color:'#633806',border:'#854F0B'}};
 
@@ -365,6 +366,7 @@ function renderList(){
   var to=document.getElementById('sTo').value;
   var type=document.getElementById('sType').value;
   var kw=(document.getElementById('sKw').value||'').trim().toLowerCase();
+  if(kw&&!_rangeSet){from=todayStr().slice(0,4)+'-01-01';to=todayStr();}
   var filtered=records.filter(function(r){
     if(!r.date)return false;
     if(from&&r.date<from)return false;
