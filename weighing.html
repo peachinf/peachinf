@@ -166,6 +166,9 @@ window.onload=function(){
   document.getElementById('sFrom').value=today.slice(0,7)+'-01';
   document.getElementById('sTo').value=today;
   loadRecords();
+  var fc=document.getElementById('fCar');
+  fc.addEventListener('blur',fillCompanyByCar);
+  fc.addEventListener('keydown',function(e){if(e.key==='Enter')fillCompanyByCar();});
   document.addEventListener('click',function(e){
     var pop=document.getElementById('bizPop');
     var btn=document.getElementById('bizBtn');
@@ -174,6 +177,19 @@ window.onload=function(){
     }
   });
 };
+
+// 차량번호로 가장 최근 계량 기록의 거래처를 채움 (거래처가 비어 있을 때만)
+function fillCompanyByCar(){
+  var car=document.getElementById('fCar').value.replace(/\s/g,'');
+  var comp=document.getElementById('fCompany');
+  if(!car||comp.value.trim())return;
+  var best=null;
+  records.forEach(function(r){
+    if(!r.company||String(r.car||'').replace(/\s/g,'')!==car)return;
+    if(!best||(r.date||'')>(best.date||'')||((r.date||'')===(best.date||'')&&(r.grossTime||'')>(best.grossTime||'')))best=r;
+  });
+  if(best){comp.value=best.company;if(!_bizType&&best.bizType)setBiz(best.bizType);}
+}
 
 function todayStr(){var d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());}
 function hhmm(d){return pad(d.getHours())+':'+pad(d.getMinutes());}
