@@ -372,7 +372,7 @@ function renderList(){
     if(from&&r.date<from)return false;
     if(to&&r.date>to)return false;
     if(type!=='전체'&&r.type!==type)return false;
-    if(kw&&![r.car,r.company,r.item,r.memo].join(' ').toLowerCase().includes(kw))return false;
+    if(kw&&![r.car,r.company,r.item].join(' ').toLowerCase().includes(kw))return false;
     return true;
   }).sort(function(a,b){
     if((a.date||'')!==(b.date||''))return (b.date||'')>(a.date||'')?1:-1;
