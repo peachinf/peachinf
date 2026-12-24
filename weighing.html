@@ -366,7 +366,7 @@ function renderList(){
   var to=document.getElementById('sTo').value;
   var type=document.getElementById('sType').value;
   var kw=(document.getElementById('sKw').value||'').trim().toLowerCase();
-  if(kw&&!_rangeSet){from=todayStr().slice(0,4)+'-01-01';to=todayStr();}
+  if(kw&&!_rangeSet){from=(parseInt(todayStr().slice(0,4),10)-1)+'-01-01';to=todayStr();}
   var filtered=records.filter(function(r){
     if(!r.date)return false;
     if(from&&r.date<from)return false;
