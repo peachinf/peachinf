@@ -614,10 +614,26 @@ app.get('/notice', async (req, res) => {
   catch (e) { res.status(500).send(e.toString()); }
 });
 
+// 공지 목록 안의 공지 개수 (배열이든, { 키: [...] } 형태든)
+function noticeCount(d) {
+  if (Array.isArray(d)) return d.length;
+  if (d && typeof d === 'object') {
+    const arr = Object.values(d).find(v => Array.isArray(v));
+    if (arr) return arr.length;
+  }
+  return null;
+}
+
 app.post('/notice', requireAdmin, async (req, res) => {
   try {
+    let before = null;
+    try { before = noticeCount(JSON.parse(await readFile(FILE_IDS.notice))); } catch (e) {}
     await writeFile(FILE_IDS.notice, req.body);
-    await sendFCM(req.body.title || '📢 공지사항', req.body.content || '새 공지가 등록되었습니다.', 'notices');
+    const after = noticeCount(req.body);
+    // 공지가 늘어났을 때만 알림 (삭제·수정은 알림 없음)
+    if (before === null || after === null || after > before) {
+      await sendFCM(req.body.title || '📢 공지사항', req.body.content || '새 공지가 등록되었습니다.', 'notices');
+    }
     res.json({ ok: true });
   } catch (e) { res.status(500).send(e.toString()); }
 });
