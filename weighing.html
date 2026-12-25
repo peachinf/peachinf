@@ -96,8 +96,7 @@ body{font-family:'Malgun Gothic',-apple-system,sans-serif;background:var(--gray)
     <input type="text" id="fCompany" tabindex="4" autocomplete="off" style="flex:1;min-width:0;padding:7px 8px;border:1px solid #ccc;border-radius:4px;font-size:15px;font-family:inherit;">
   </div>
 </td></tr>
-<tr><td class="fl">품목</td><td colspan="2" style="padding:3px 0;"><input type="text" id="fItem" tabindex="5" autocomplete="off" style="width:100%;padding:7px 8px;border:1px solid #ccc;border-radius:4px;font-size:15px;font-family:inherit;min-width:0;"></td></tr>
-<tr id="itemPickRow" style="display:none;"><td></td><td colspan="2" style="padding:0 0 4px 0;"><div id="itemPick" style="display:flex;flex-wrap:wrap;gap:4px;"></div></td></tr>
+<tr><td class="fl">품목</td><td colspan="2" style="padding:3px 0;position:relative;"><input type="text" id="fItem" tabindex="5" autocomplete="off" style="width:100%;padding:7px 8px;border:1px solid #ccc;border-radius:4px;font-size:15px;font-family:inherit;min-width:0;"><div id="itemPick" style="display:none;position:absolute;left:0;right:0;top:100%;z-index:50;background:#fff;border:1px solid #bcd;border-radius:4px;box-shadow:0 2px 8px rgba(0,0,0,0.2);max-height:230px;overflow-y:auto;"></div></td></tr>
 <style>
 #fTareTime::placeholder{color:#fff}
 </style>
@@ -182,23 +181,23 @@ window.onload=function(){
 };
 
 // 차량번호로 가장 최근 계량 기록의 거래처를 채움 (거래처가 비어 있을 때만)
-var ITEM_LIST=['고철','고철(경량)','고철(중량)','곤포','곤포A','곤포B','비포','사료지','파지','폐비닐'];
+var ITEM_LIST=['고철','파지','사료지','비포','곤포','고철(경량)','고철(중량)','곤포A','곤포B','폐비닐'];
 function renderItemPick(){
   var inp=document.getElementById('fItem'),box=document.getElementById('itemPick');
   var v=inp.value.trim();
   var list=ITEM_LIST.filter(function(t){return !v||t.indexOf(v)!==-1;});
   box.innerHTML='';
   list.forEach(function(t){
-    var b=document.createElement('button');
-    b.type='button';b.textContent=t;
-    b.style.cssText='padding:6px 10px;border:1px solid #bcd;border-radius:14px;background:#eef4ff;color:#1d4ed8;font-size:14px;font-family:inherit;';
-    b.addEventListener('mousedown',function(e){e.preventDefault();});
-    b.addEventListener('click',function(){inp.value=t;hideItemPick();});
-    box.appendChild(b);
+    var d=document.createElement('div');
+    d.textContent=t;
+    d.style.cssText='padding:10px 10px;font-size:15px;color:#222;border-bottom:1px solid #eee;';
+    d.addEventListener('mousedown',function(e){e.preventDefault();});
+    d.addEventListener('click',function(){inp.value=t;hideItemPick();});
+    box.appendChild(d);
   });
-  document.getElementById('itemPickRow').style.display=list.length?'':'none';
+  box.style.display=list.length?'block':'none';
 }
-function hideItemPick(){document.getElementById('itemPickRow').style.display='none';}
+function hideItemPick(){document.getElementById('itemPick').style.display='none';}
 function initItemPick(){
   var inp=document.getElementById('fItem');
   inp.addEventListener('focus',renderItemPick);
