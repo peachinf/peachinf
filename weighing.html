@@ -86,7 +86,7 @@ body{font-family:'Malgun Gothic',-apple-system,sans-serif;background:var(--gray)
 <option value="매출">매출</option>
 </select>
 </td></tr>
-<tr><td class="fl">계량일자</td><td colspan="2" style="padding:3px 0;"><input type="date" id="fDate" tabindex="2" style="width:100%;padding:7px 8px;border:1px solid #ccc;border-radius:4px;font-size:15px;font-family:inherit;min-width:0;"></td></tr>
+<tr><td class="fl">계량일자</td><td colspan="2" style="padding:3px 0;"><input type="text" id="fDate" readonly onclick="openCal('fDate')" tabindex="2" style="width:100%;padding:7px 8px;border:1px solid #ccc;border-radius:4px;font-size:15px;font-family:inherit;min-width:0;"></td></tr>
 <tr><td class="fl">차량번호</td><td colspan="2" style="padding:3px 0;"><input type="text" id="fCar" tabindex="3" autocomplete="off" style="width:100%;padding:7px 8px;border:1px solid #ccc;border-radius:4px;font-size:15px;font-family:inherit;min-width:0;"></td></tr>
 <tr><td class="fl">거래처</td><td colspan="2" style="padding:3px 0;">
   <div style="display:flex;align-items:center;gap:6px;">
@@ -137,9 +137,9 @@ body{font-family:'Malgun Gothic',-apple-system,sans-serif;background:var(--gray)
 <option value="매입" selected>매입</option>
 <option value="매출">매출</option>
 </select>
-<input type="date" id="sFrom" onchange="_rangeSet=true;renderList()" style="flex:1;min-width:0;font-size:13px;padding:9px 2px;letter-spacing:-1px;">
+<input type="text" id="sFrom" readonly onclick="openCal('sFrom')" style="text-align:center;flex:1;min-width:0;font-size:13px;padding:9px 2px;letter-spacing:-1px;">
 <span style="flex-shrink:0;padding:0 2px;">~</span>
-<input type="date" id="sTo" onchange="_rangeSet=true;renderList()" style="flex:1;min-width:0;font-size:13px;padding:9px 2px;letter-spacing:-1px;">
+<input type="text" id="sTo" readonly onclick="openCal('sTo')" style="text-align:center;flex:1;min-width:0;font-size:13px;padding:9px 2px;letter-spacing:-1px;">
 </div>
 <div class="row" style="align-items:center;">
 <input type="text" id="sKw" placeholder="차량·거래처 검색" style="flex:1;min-width:0;" oninput="renderList()">
@@ -150,6 +150,15 @@ body{font-family:'Malgun Gothic',-apple-system,sans-serif;background:var(--gray)
 <div id="recList"></div>
 </div>
 
+<div id="calOv" onclick="closeCal()" style="display:none;position:fixed;left:0;top:0;right:0;bottom:0;z-index:1000;background:rgba(0,0,0,0.35);align-items:center;justify-content:center;">
+<div onclick="event.stopPropagation()" style="background:#fff;border-radius:10px;padding:12px;width:300px;max-width:92vw;box-shadow:0 4px 20px rgba(0,0,0,0.3);">
+<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+<button type="button" onclick="calNav(-1)" style="border:none;background:none;font-size:22px;padding:4px 14px;color:#333;">◀</button>
+<span id="calTitle" style="font-size:16px;font-weight:700;color:#222;"></span>
+<button type="button" onclick="calNav(1)" style="border:none;background:none;font-size:22px;padding:4px 14px;color:#333;">▶</button>
+</div>
+<div id="calGrid"></div>
+</div></div>
 <script>
 var SERVER='https://peachinf-16192067572.europe-west1.run.app';
 var records=[];
@@ -181,6 +190,46 @@ window.onload=function(){
 };
 
 // 차량번호로 가장 최근 계량 기록의 거래처를 채움 (거래처가 비어 있을 때만)
+var _calId=null,_calY=0,_calM=0;
+function openCal(id){
+  _calId=id;
+  var v=document.getElementById(id).value;
+  if(/^\d{4}-\d{2}-\d{2}$/.test(v)){_calY=parseInt(v.slice(0,4),10);_calM=parseInt(v.slice(5,7),10)-1;}
+  else{var d=new Date();_calY=d.getFullYear();_calM=d.getMonth();}
+  drawCal();
+  document.getElementById('calOv').style.display='flex';
+}
+function closeCal(){document.getElementById('calOv').style.display='none';}
+function calNav(n){
+  _calM+=n;
+  if(_calM<0){_calM=11;_calY--;}
+  if(_calM>11){_calM=0;_calY++;}
+  drawCal();
+}
+function drawCal(){
+  var cur=document.getElementById(_calId).value;
+  document.getElementById('calTitle').textContent=_calY+'년 '+(_calM+1)+'월';
+  var first=new Date(_calY,_calM,1).getDay();
+  var days=new Date(_calY,_calM+1,0).getDate();
+  var h='<div style="display:grid;grid-template-columns:repeat(7,1fr);">';
+  ['일','월','화','수','목','금','토'].forEach(function(w,i){
+    h+='<div style="text-align:center;font-size:13px;font-weight:700;padding:4px 0;color:'+(i===0?'#c0392b':i===6?'#2563eb':'#555')+';">'+w+'</div>';
+  });
+  for(var k=0;k<first;k++)h+='<div></div>';
+  for(var d=1;d<=days;d++){
+    var ds=_calY+'-'+String(_calM+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+    var dow=(first+d-1)%7;
+    var sel=(ds===cur);
+    h+='<div onclick="pickDate(\''+ds+'\')" style="text-align:center;font-size:16px;padding:10px 0;border-radius:6px;color:'+(sel?'#fff':dow===0?'#c0392b':dow===6?'#2563eb':'#222')+';background:'+(sel?'#dc2626':'transparent')+';font-weight:'+(sel?'700':'500')+';">'+d+'</div>';
+  }
+  h+='</div>';
+  document.getElementById('calGrid').innerHTML=h;
+}
+function pickDate(ds){
+  document.getElementById(_calId).value=ds;
+  if(_calId==='sFrom'||_calId==='sTo'){_rangeSet=true;renderList();}
+  closeCal();
+}
 var ITEM_LIST=['고철','파지','사료지','비포','곤포','고철(경량)','고철(중량)','곤포A','곤포B','폐비닐'];
 function renderItemPick(){
   var inp=document.getElementById('fItem'),box=document.getElementById('itemPick');
