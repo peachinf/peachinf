@@ -113,10 +113,10 @@ body{font-family:'Malgun Gothic',-apple-system,sans-serif;background:var(--gray)
 <tr>
 <td class="fl">감량</td>
 <td style="padding:3px 4px 3px 0;"><div style="display:flex;align-items:center;gap:2px;"><input type="number" id="fLossRate" tabindex="-1" inputmode="numeric" placeholder="0" oninput="onRateInput()" style="width:60%;min-width:0;padding:7px 4px;border:1px solid #ccc;border-radius:4px;font-size:14px;text-align:right;font-family:inherit;"><span style="font-size:13px;color:#666;">%</span></div></td>
-<td style="padding:3px 0;"><input type="number" id="fLoss" tabindex="-1" inputmode="numeric" placeholder="0" oninput="onLossInput()" style="width:100%;padding:7px 8px;border:1px solid #ccc;border-radius:4px;font-size:15px;text-align:right;font-family:inherit;min-width:0;"></td>
+<td style="padding:3px 0;"><input type="text" id="fLoss" tabindex="-1" inputmode="numeric" placeholder="0" oninput="onLossInput()" style="width:100%;padding:7px 8px;border:1px solid #ccc;border-radius:4px;font-size:15px;text-align:right;font-family:inherit;min-width:0;"></td>
 </tr>
 <tr><td class="fl">인수량</td><td colspan="2" style="padding:3px 0;"><input type="text" id="fReal" tabindex="-1" readonly style="width:100%;padding:7px 8px;border:1px solid #ccc;border-radius:4px;font-size:15px;text-align:right;background:#f5f5f5;font-family:inherit;min-width:0;"></td></tr>
-<tr><td class="fl">단가</td><td colspan="2" style="padding:3px 0;"><input type="number" id="fPrice" tabindex="8" inputmode="numeric" placeholder="0" oninput="calcAll()" style="width:100%;padding:7px 8px;border:1px solid #ccc;border-radius:4px;font-size:15px;text-align:right;font-family:inherit;min-width:0;"></td></tr>
+<tr><td class="fl">단가</td><td colspan="2" style="padding:3px 0;"><input type="text" id="fPrice" tabindex="8" inputmode="numeric" placeholder="0" oninput="onPriceInput()" style="width:100%;padding:7px 8px;border:1px solid #ccc;border-radius:4px;font-size:15px;text-align:right;font-family:inherit;min-width:0;"></td></tr>
 <tr><td class="fl">금액</td><td colspan="2" style="padding:3px 0;"><input type="text" id="fAmount" tabindex="-1" readonly style="width:100%;padding:7px 8px;border:1px solid #ccc;border-radius:4px;font-size:16px;font-weight:700;text-align:right;background:#f5f5f5;font-family:inherit;min-width:0;"></td></tr>
 <tr><td class="fl">비고</td><td colspan="2" style="padding:3px 0;"><input type="text" id="fMemo" tabindex="9" autocomplete="off" style="width:100%;padding:7px 8px;border:1px solid #ccc;border-radius:4px;font-size:15px;font-family:inherit;min-width:0;"></td></tr>
 </table>
@@ -301,6 +301,13 @@ function onTareInput(){
   if(!tt.value) tt.value=hhmm(now);
   calcAll();
 }
+function commaEl(el){
+  var raw=el.value.replace(/[^0-9.]/g,'');
+  var p=raw.split('.');
+  var ip=p[0]?Number(p[0]).toLocaleString('ko-KR'):(p.length>1?'0':'');
+  el.value=p.length>1?ip+'.'+p.slice(1).join(''):ip;
+}
+function onPriceInput(){commaEl(document.getElementById('fPrice'));calcAll();}
 function calcAll(){
   var g=pn(document.getElementById('fGross').value.replace(/,/g,''));
   var t=pn(document.getElementById('fTare').value.replace(/,/g,''));
@@ -314,10 +321,11 @@ function onRateInput(){
   if(_sync)return;_sync=true;
   var base=pn(document.getElementById('fGross').value)-pn(document.getElementById('fTare').value);
   var rate=pn(document.getElementById('fLossRate').value);
-  if(base>0)document.getElementById('fLoss').value=Math.round(base*rate/100)||'';
+  if(base>0){var lv=Math.round(base*rate/100);document.getElementById('fLoss').value=lv?lv.toLocaleString('ko-KR'):'';}
   calcAll();_sync=false;
 }
 function onLossInput(){
+  commaEl(document.getElementById('fLoss'));
   if(_sync)return;_sync=true;
   var base=pn(document.getElementById('fGross').value)-pn(document.getElementById('fTare').value);
   var loss=pn(document.getElementById('fLoss').value);
@@ -470,8 +478,8 @@ function loadToForm(id){vib();
   document.getElementById('fGrossTime').value=r.grossTime||'';
   document.getElementById('fTareTime').value=r.tareTime||'';
   document.getElementById('fLossRate').value=r.lossRate||0;
-  document.getElementById('fLoss').value=r.loss||'';
-  document.getElementById('fPrice').value=r.price||'';
+  document.getElementById('fLoss').value=r.loss?Number(r.loss).toLocaleString('ko-KR'):'';
+  document.getElementById('fPrice').value=r.price?Number(r.price).toLocaleString('ko-KR'):'';
   document.getElementById('fMemo').value=r.memo||'';
   calcAll();switchTab(0);window.scrollTo(0,0);toast('기록 불러옴');
 }
